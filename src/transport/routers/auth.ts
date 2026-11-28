@@ -1,15 +1,19 @@
-import { Router, type RequestHandler } from "express";
+import { type RequestHandler, Router } from "express";
+import { AUTH_ROUTES } from "../../shared/constants/routes.js";
 import type { AuthHandlerContract } from "../handlers/auth/auth.types.js";
 
-export function createAuthRouter(authHandler: AuthHandlerContract, requireAuth: RequestHandler) {
-    const authRouter = Router();
+export function createAuthRouter(
+	authHandler: AuthHandlerContract,
+	requireAuth: RequestHandler,
+) {
+	const authRouter = Router();
 
-    authRouter.post("/register", authHandler.register);
-    authRouter.post("/login", authHandler.login);
-    authRouter.post("/refresh", authHandler.refresh);
-    authRouter.post("/logout", authHandler.logout);
+	authRouter.post(AUTH_ROUTES.REGISTER, authHandler.register);
+	authRouter.post(AUTH_ROUTES.LOGIN, authHandler.login);
+	authRouter.post(AUTH_ROUTES.REFRESH, authHandler.refresh);
+	authRouter.post(AUTH_ROUTES.LOGOUT, authHandler.logout);
 
-    authRouter.get("/me", requireAuth, authHandler.me);
+	authRouter.get(AUTH_ROUTES.ME, requireAuth, authHandler.me);
 
-    return authRouter;
+	return authRouter;
 }

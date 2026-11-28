@@ -44,7 +44,10 @@
     "skipLibCheck": true,
     "moduleResolution": "bundler",
     "resolveJsonModule": true,
-  }, "ts-node": {
-      "esm": true
-    }
+  },
+  "ts-node": {
+    "esm": true
+  },
+  "include": ["src", "prisma.config.ts"],
+  "exclude": ["node_modules", "client"]
 }

@@ -1,102 +1,105 @@
-import type { RefreshSessionRepositoryContract } from "../../domain/refresh-session/repository.js";
-import type { UserRepositoryContract } from "../../domain/user/repository.js";
-import { REFRESH_TOKEN_TTL_MS } from "../../lib/constants.js";
+import { AUTH_ERRORS } from "../../shared/constants/errors.js";
 import type {
-    AuthServiceContract,
-    PasswordHasherContract,
-    RefreshTokenHasherContract,
-    TokenSignerContract,
-    TokenVerifierContract
+	AuthServiceContract,
+	AuthServiceDependencies,
 } from "./auth.types.js";
 
 export function createAuthService(
-    userRepository: UserRepositoryContract,
-    refreshSessionRepository: RefreshSessionRepositoryContract,
-    passwordHasher: PasswordHasherContract,
-    tokenSigner: TokenSignerContract,
-    tokenVerifier: TokenVerifierContract,
-    refreshTokenHasher: RefreshTokenHasherContract
+	dependencies: AuthServiceDependencies,
 ): AuthServiceContract {
-    return {
-        async register(data) {
-            const passwordHash = await passwordHasher.hashPassword(data.password);
+	const {
+		repository,
+		refreshSessionRepository,
+		passwordHasher,
+		tokenHasher,
+		refreshTokenTtlMs,
+	} = dependencies;
 
-            const user = await userRepository.createUser({
-                username: data.username.trim(),
-                email: data.email.trim(),
-                passwordHash
-            });
+	return {
+		async register(data) {
+			const passwordHash = await passwordHasher.hashPassword(data.password);
 
-            return { id: user.id, username: user.username, email: user.email };
-        },
+			const user = await repository.createUser({
+				username: data.username.trim(),
+				email: data.email.trim(),
+				passwordHash,
+			});
 
-        async login(data) {
-            const user = await userRepository.getUserByEmail(data.email.trim());
+			return { id: user.id, username: user.username, email: user.email };
+		},
 
-            if (!user || !await passwordHasher.verifyPassword(user.passwordHash, data.password)) {
-                throw new Error("INVALID_CREDENTIALS");
-            }
+		async login(data) {
+			const user = await repository.getUserByEmail(data.email.trim());
 
-            const refreshToken = tokenSigner.signRefreshToken(user.id);
+			if (
+				!user ||
+				!(await passwordHasher.verifyPassword(user.passwordHash, data.password))
+			) {
+				throw new Error(AUTH_ERRORS.INVALID_CREDENTIALS);
+			}
 
-            await refreshSessionRepository.create({
-                userId: user.id,
-                tokenHash: refreshTokenHasher.hashRefreshToken(refreshToken),
-                expiresAt: new Date(Date.now() + REFRESH_TOKEN_TTL_MS)
-            });
+			const refreshToken = tokenHasher.signRefreshToken(user.id);
 
-            return {
-                user: { id: user.id, username: user.username, email: user.email },
-                accessToken: tokenSigner.signAccessToken(user.id),
-                refreshToken
-            };
-        },
+			await refreshSessionRepository.create({
+				userId: user.id,
+				tokenHash: tokenHasher.hashRefreshToken(refreshToken),
+				expiresAt: new Date(Date.now() + refreshTokenTtlMs),
+			});
 
-        async refresh(refreshToken) {
-            const userId = tokenVerifier.verifyRefreshToken(refreshToken);
-            const oldHash = refreshTokenHasher.hashRefreshToken(refreshToken);
+			return {
+				user: { id: user.id, username: user.username, email: user.email },
+				accessToken: tokenHasher.signAccessToken(user.id),
+				refreshToken,
+			};
+		},
 
-            const session = await refreshSessionRepository.getByHash(oldHash);
+		async refresh(refreshToken) {
+			const userId = tokenHasher.verifyRefreshToken(refreshToken);
+			const oldHash = tokenHasher.hashRefreshToken(refreshToken);
 
-            if (!session || session.userId !== userId) {
-                throw new Error("INVALID_REFRESH_TOKEN");
-            }
+			const session = await refreshSessionRepository.getByHash(oldHash);
 
-            if (session.expiresAt.getTime() <= Date.now()) {
-                await refreshSessionRepository.delete(oldHash);
-                throw new Error("INVALID_REFRESH_TOKEN");
-            }
+			if (!session || session.userId !== userId) {
+				throw new Error(AUTH_ERRORS.INVALID_REFRESH_TOKEN);
+			}
 
-            const newRefreshToken = tokenSigner.signRefreshToken(userId);
+			if (session.expiresAt.getTime() <= Date.now()) {
+				await refreshSessionRepository.delete(oldHash);
+				throw new Error(AUTH_ERRORS.INVALID_REFRESH_TOKEN);
+			}
 
-            const updated = await refreshSessionRepository.update(
-                oldHash,
-                refreshTokenHasher.hashRefreshToken(newRefreshToken),
-                new Date(Date.now() + REFRESH_TOKEN_TTL_MS)
-            );
+			const newRefreshToken = tokenHasher.signRefreshToken(userId);
 
-            if (!updated) {
-                throw new Error("INVALID_REFRESH_TOKEN");
-            }
+			const updated = await refreshSessionRepository.update(
+				oldHash,
+				tokenHasher.hashRefreshToken(newRefreshToken),
+				new Date(Date.now() + refreshTokenTtlMs),
+			);
 
-            return {
-                accessToken: tokenSigner.signAccessToken(userId),
-                refreshToken: newRefreshToken
-            };
-        },
+			if (!updated) {
+				throw new Error(AUTH_ERRORS.INVALID_REFRESH_TOKEN);
+			}
 
-        async logout(refreshToken) {
-            await refreshSessionRepository.delete(refreshTokenHasher.hashRefreshToken(refreshToken));
-        },
+			return {
+				accessToken: tokenHasher.signAccessToken(userId),
+				refreshToken: newRefreshToken,
+			};
+		},
 
-        async me(id) {
-            const user = await userRepository.getUserById(id);
+		async logout(refreshToken) {
+			await refreshSessionRepository.delete(
+				tokenHasher.hashRefreshToken(refreshToken),
+			);
+		},
 
-            if (!user) {
-                throw new Error("UNAUTHORIZED");
-            }
+		async me(id) {
+			const user = await repository.getUserById(id);
 
-            return { id: user.id, username: user.username, email: user.email };
-        }
-    };
+			if (!user) {
+				throw new Error(AUTH_ERRORS.UNAUTHORIZED);
+			}
+
+			return { id: user.id, username: user.username, email: user.email };
+		},
+	};
 }

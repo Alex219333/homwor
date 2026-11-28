@@ -1,15 +1,15 @@
 export interface RegisterBody {
-    username: string;
-    email: string;
-    password: string;
+	username: string;
+	email: string;
+	password: string;
 }
 
 export interface LoginBody {
-    email: string;
-    password: string;
+	email: string;
+	password: string;
 }
 
 export interface CreatePostBody {
-    title: string;
-    content: string;
+	title: string;
+	content: string;
 }

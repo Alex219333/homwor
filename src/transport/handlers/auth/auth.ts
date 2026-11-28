@@ -1,115 +1,124 @@
-import "dotenv/config";
-import type { Response } from "express";
-import { ACCESS_TOKEN_TTL_MS, REFRESH_TOKEN_TTL_MS } from "../../../lib/constants.js";
-import type { AuthServiceContract, AuthTokens } from "../../../services/auth/auth.types.js";
+import type { AuthServiceContract } from "../../../services/auth/auth.types.js";
+import { AUTH_ERRORS } from "../../../shared/constants/errors.js";
+import {
+	clearAuthCookies,
+	getRefreshToken,
+	setAuthCookies,
+} from "../../cookies/auth-cookies.js";
+import { isNonEmptyString } from "../../utils/validation.js";
 import type { AuthHandlerContract } from "./auth.types.js";
 
-const cookieOptions = {
-    httpOnly: true,
-    sameSite: "lax" as const,
-    secure: process.env.NODE_ENV === "production",
-    path: "/"
-};
+export function createAuthHandler(
+	service: AuthServiceContract,
+): AuthHandlerContract {
+	return {
+		async register(req, res) {
+			try {
+				const { username, email, password } = req.body ?? {};
 
-function setAuthCookies(res: Response, tokens: AuthTokens) {
-    res.cookie("accessToken", tokens.accessToken, { ...cookieOptions, maxAge: ACCESS_TOKEN_TTL_MS });
-    res.cookie("refreshToken", tokens.refreshToken, { ...cookieOptions, maxAge: REFRESH_TOKEN_TTL_MS });
-}
+				if (
+					!isNonEmptyString(username) ||
+					!isNonEmptyString(email) ||
+					!isNonEmptyString(password)
+				) {
+					res.status(422).json({ message: "Validation Error!" });
+					return;
+				}
 
-function clearAuthCookies(res: Response) {
-    res.clearCookie("accessToken", cookieOptions);
-    res.clearCookie("refreshToken", cookieOptions);
-}
+				const user = await service.register({ username, email, password });
+				res.status(201).json(user);
+			} catch (error) {
+				if (
+					error instanceof Error &&
+					error.message === AUTH_ERRORS.EMAIL_ALREADY_USED
+				) {
+					res.status(409).json({ message: "Email is already used!" });
+					return;
+				}
+				res.status(500).json({ message: "Internal Server Error!" });
+			}
+		},
 
-export function createAuthHandler(service: AuthServiceContract): AuthHandlerContract {
-    return {
-        async register(req, res) {
-            try {
-                const { username, email, password } = req.body ?? {};
+		async login(req, res) {
+			try {
+				const { email, password } = req.body ?? {};
 
-                if (!username || !email || !password) {
-                    res.status(422).json({ message: "Validation Error!" });
-                    return;
-                }
+				if (!isNonEmptyString(email) || !isNonEmptyString(password)) {
+					res.status(422).json({ message: "Validation Error!" });
+					return;
+				}
 
-                const user = await service.register({ username, email, password });
-                res.status(201).json(user);
-            } catch (error) {
-                if (error instanceof Error && error.message === "EMAIL_ALREADY_USED") {
-                    res.status(409).json({ message: "Email is already used!" });
-                    return;
-                }
-                res.status(500).json({ message: "Internal Server Error!" });
-            }
-        },
+				const result = await service.login({ email, password });
 
-        async login(req, res) {
-            try {
-                const { email, password } = req.body ?? {};
+				setAuthCookies(res, result);
+				res.status(200).json(result.user);
+			} catch (error) {
+				if (
+					error instanceof Error &&
+					error.message === AUTH_ERRORS.INVALID_CREDENTIALS
+				) {
+					res.status(401).json({ message: "Invalid email or password" });
+					return;
+				}
+				res.status(500).json({ message: "Internal Server Error!" });
+			}
+		},
 
-                if (!email || !password) {
-                    res.status(422).json({ message: "Validation Error!" });
-                    return;
-                }
+		async refresh(req, res) {
+			const refreshToken = getRefreshToken(req);
 
-                const result = await service.login({ email, password });
+			if (refreshToken === undefined) {
+				res.status(401).json({ message: "Unauthorized" });
+				return;
+			}
 
-                setAuthCookies(res, result);
-                res.status(200).json(result.user);
-            } catch (error) {
-                if (error instanceof Error && error.message === "INVALID_CREDENTIALS") {
-                    res.status(401).json({ message: "Invalid email or password" });
-                    return;
-                }
-                res.status(500).json({ message: "Internal Server Error!" });
-            }
-        },
+			try {
+				const tokens = await service.refresh(refreshToken);
 
-        async refresh(req, res) {
-            const refreshToken = req.cookies?.refreshToken;
+				setAuthCookies(res, tokens);
+				res.status(200).json({ message: "Tokens updated" });
+			} catch (error) {
+				if (
+					error instanceof Error &&
+					error.message === AUTH_ERRORS.INVALID_REFRESH_TOKEN
+				) {
+					clearAuthCookies(res);
+					res.status(401).json({ message: "Unauthorized" });
+					return;
+				}
+				res.status(500).json({ message: "Internal Server Error!" });
+			}
+		},
 
-            if (typeof refreshToken !== "string") {
-                res.status(401).json({ message: "Unauthorized" });
-                return;
-            }
+		async logout(req, res) {
+			try {
+				const refreshToken = getRefreshToken(req);
 
-            try {
-                const tokens = await service.refresh(refreshToken);
+				if (refreshToken !== undefined) {
+					await service.logout(refreshToken);
+				}
 
-                setAuthCookies(res, tokens);
-                res.status(200).json({ message: "Tokens updated" });
-            } catch (error) {
-                if (error instanceof Error && error.message === "INVALID_REFRESH_TOKEN") {
-                    clearAuthCookies(res);
-                    res.status(401).json({ message: "Unauthorized" });
-                    return;
-                }
-                res.status(500).json({ message: "Internal Server Error!" });
-            }
-        },
+				clearAuthCookies(res);
+				res.status(200).json({ message: "Logged out" });
+			} catch {
+				res.status(500).json({ message: "Internal Server Error!" });
+			}
+		},
 
-        async logout(req, res) {
-            try {
-                const refreshToken = req.cookies?.refreshToken;
+		async me(_req, res) {
+			const userId = res.locals.userId;
 
-                if (typeof refreshToken === "string") {
-                    await service.logout(refreshToken);
-                }
+			if (userId === undefined) {
+				res.status(401).json({ message: "Unauthorized" });
+				return;
+			}
 
-                clearAuthCookies(res);
-                res.status(200).json({ message: "Logged out" });
-            } catch (error) {
-                res.status(500).json({ message: "Internal Server Error!" });
-            }
-        },
-
-        async me(req, res) {
-            try {
-                const user = await service.me(res.locals.userId);
-                res.status(200).json(user);
-            } catch (error) {
-                res.status(401).json({ message: "Unauthorized" });
-            }
-        }
-    };
+			try {
+				const user = await service.me(userId);
+				res.status(200).json(user);
+			} catch {
+				res.status(401).json({ message: "Unauthorized" });
+			}
+		},
+	};
 }

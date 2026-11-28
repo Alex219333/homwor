@@ -1,59 +1,76 @@
-import "dotenv/config";
-import jwt from "jsonwebtoken";
 import { createHash, randomUUID } from "node:crypto";
-import { ACCESS_TOKEN_TTL_MS, REFRESH_TOKEN_TTL_MS } from "./constants.js";
+import jwt from "jsonwebtoken";
+import type { TokenServiceContract } from "../services/auth/auth.types.js";
+import { AUTH_ERRORS } from "../shared/constants/errors.js";
 
-const accessTokenSecret = process.env.JWT_ACCESS_SECRET;
-const refreshTokenSecret = process.env.JWT_REFRESH_SECRET;
-
-if (!accessTokenSecret) throw new Error("JWT_ACCESS_SECRET is not defined");
-if (!refreshTokenSecret) throw new Error("JWT_REFRESH_SECRET is not defined");
-
-export function signAccessToken(userId: number): string {
-    return jwt.sign({}, accessTokenSecret!, {
-        algorithm: "HS256",
-        subject: String(userId),
-        expiresIn: ACCESS_TOKEN_TTL_MS / 1000
-    });
+export interface TokenHasherOptions {
+	accessSecret: string;
+	refreshSecret: string;
+	accessTtlMs: number;
+	refreshTtlMs: number;
 }
 
-export function signRefreshToken(userId: number): string {
-    return jwt.sign({ type: "refresh" }, refreshTokenSecret!, {
-        algorithm: "HS256",
-        subject: String(userId),
-        expiresIn: REFRESH_TOKEN_TTL_MS / 1000,
-        jwtid: randomUUID()
-    });
-}
+export function createTokenHasher(
+	options: TokenHasherOptions,
+): TokenServiceContract {
+	const { accessSecret, refreshSecret, accessTtlMs, refreshTtlMs } = options;
 
-export function verifyAccessToken(token: string): number {
-    try {
-        const payload = jwt.verify(token, accessTokenSecret!, {
-            algorithms: ["HS256"]
-        });
-        if (typeof payload === "string" || typeof payload.sub !== "string") {
-            throw new Error();
-        }
-        return Number(payload.sub);
-    } catch {
-        throw new Error("INVALID_ACCESS_TOKEN");
-    }
-}
+	return {
+		signAccessToken(userId) {
+			return jwt.sign({}, accessSecret, {
+				algorithm: "HS256",
+				subject: String(userId),
+				expiresIn: accessTtlMs / 1000,
+			});
+		},
 
-export function verifyRefreshToken(token: string): number {
-    try {
-        const payload = jwt.verify(token, refreshTokenSecret!, {
-            algorithms: ["HS256"]
-        });
-        if (typeof payload === "string" || typeof payload.sub !== "string" || payload.type !== "refresh") {
-            throw new Error();
-        }
-        return Number(payload.sub);
-    } catch {
-        throw new Error("INVALID_REFRESH_TOKEN");
-    }
-}
+		signRefreshToken(userId) {
+			return jwt.sign({ type: "refresh" }, refreshSecret, {
+				algorithm: "HS256",
+				subject: String(userId),
+				expiresIn: refreshTtlMs / 1000,
+				jwtid: randomUUID(),
+			});
+		},
 
-export function hashRefreshToken(token: string): string {
-    return createHash("sha256").update(token).digest("hex");
+		verifyAccessToken(token) {
+			try {
+				const payload = jwt.verify(token, accessSecret, {
+					algorithms: ["HS256"],
+				});
+
+				if (typeof payload === "string" || typeof payload.sub !== "string") {
+					throw new Error();
+				}
+
+				return Number(payload.sub);
+			} catch {
+				throw new Error(AUTH_ERRORS.INVALID_ACCESS_TOKEN);
+			}
+		},
+
+		verifyRefreshToken(token) {
+			try {
+				const payload = jwt.verify(token, refreshSecret, {
+					algorithms: ["HS256"],
+				});
+
+				if (
+					typeof payload === "string" ||
+					typeof payload.sub !== "string" ||
+					payload.type !== "refresh"
+				) {
+					throw new Error();
+				}
+
+				return Number(payload.sub);
+			} catch {
+				throw new Error(AUTH_ERRORS.INVALID_REFRESH_TOKEN);
+			}
+		},
+
+		hashRefreshToken(token) {
+			return createHash("sha256").update(token).digest("hex");
+		},
+	};
 }
