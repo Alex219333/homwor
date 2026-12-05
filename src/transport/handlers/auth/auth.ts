@@ -5,7 +5,6 @@ import {
 	getRefreshToken,
 	setAuthCookies,
 } from "../../cookies/auth-cookies.js";
-import { isNonEmptyString } from "../../utils/validation.js";
 import type { AuthHandlerContract } from "./auth.types.js";
 
 export function createAuthHandler(
@@ -14,18 +13,7 @@ export function createAuthHandler(
 	return {
 		async register(req, res) {
 			try {
-				const { username, email, password } = req.body ?? {};
-
-				if (
-					!isNonEmptyString(username) ||
-					!isNonEmptyString(email) ||
-					!isNonEmptyString(password)
-				) {
-					res.status(422).json({ message: "Validation Error!" });
-					return;
-				}
-
-				const user = await service.register({ username, email, password });
+				const user = await service.register(req.body);
 				res.status(201).json(user);
 			} catch (error) {
 				if (
@@ -41,14 +29,7 @@ export function createAuthHandler(
 
 		async login(req, res) {
 			try {
-				const { email, password } = req.body ?? {};
-
-				if (!isNonEmptyString(email) || !isNonEmptyString(password)) {
-					res.status(422).json({ message: "Validation Error!" });
-					return;
-				}
-
-				const result = await service.login({ email, password });
+				const result = await service.login(req.body);
 
 				setAuthCookies(res, result);
 				res.status(200).json(result.user);

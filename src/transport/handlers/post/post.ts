@@ -1,5 +1,4 @@
 import type { PostServiceContract } from "../../../services/post/post.types.js";
-import { isNonEmptyString } from "../../utils/validation.js";
 import type { PostHandlerContract } from "./post.types.js";
 
 export function createPostHandler(
@@ -17,14 +16,7 @@ export function createPostHandler(
 
 		async createPost(req, res) {
 			try {
-				const { title, content } = req.body ?? {};
-
-				if (!isNonEmptyString(title) || !isNonEmptyString(content)) {
-					res.status(422).json({ message: "Validation Error!" });
-					return;
-				}
-
-				const post = await service.createPost({ title, content });
+				const post = await service.createPost(req.body);
 				res.status(201).json(post);
 			} catch {
 				res.status(500).json({ message: "Internal Server Error!" });
