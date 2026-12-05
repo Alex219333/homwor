@@ -15,6 +15,6 @@ export const createPostSchema = z.object({
 
 export const postsQuerySchema = z.object({
 	search: z.string().trim().min(1).max(100).optional(),
-	page: z.coerce.number().int().positive().default(1),
-	limit: z.coerce.number().int().min(1).max(100).default(10),
+	page: z.coerce.number().int().positive().optional(),
+	limit: z.coerce.number().int().min(1).max(100).optional(),
 });

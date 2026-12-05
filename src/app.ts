@@ -5,6 +5,7 @@ import { config } from "./config.js";
 import type { Container } from "./container.js";
 import { ROUTES } from "./shared/constants/routes.js";
 import { createAuthRouter } from "./transport/routers/auth.js";
+import { createCategoryRouter } from "./transport/routers/category.js";
 import { createPostRouter } from "./transport/routers/post.js";
 
 // тільки налаштування express: middleware і роутери
@@ -27,6 +28,11 @@ export function createApp(container: Container) {
 	app.use(
 		ROUTES.POSTS,
 		createPostRouter(container.postHandler, container.requireAuth),
+	);
+
+	app.use(
+		ROUTES.CATEGORIES,
+		createCategoryRouter(container.categoryHandler, container.requireAuth),
 	);
 
 	return app;

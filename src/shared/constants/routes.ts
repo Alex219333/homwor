@@ -1,6 +1,7 @@
 export const ROUTES = {
 	AUTH: "/auth",
 	POSTS: "/posts",
+	CATEGORIES: "/categories",
 } as const;
 
 export const AUTH_ROUTES = {
@@ -12,5 +13,10 @@ export const AUTH_ROUTES = {
 } as const;
 
 export const POST_ROUTES = {
+	ROOT: "/",
+	BY_ID: "/:id",
+} as const;
+
+export const CATEGORY_ROUTES = {
 	ROOT: "/",
 } as const;
